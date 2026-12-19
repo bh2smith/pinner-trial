@@ -1,9 +1,3 @@
-# Asks the pinning service to pin a release once it is published. The
-# service's package rule names this file, so keep its path.
-#
-# A failed pin never touches the published release. To retry, rerun the
-# failed job, or run this workflow by hand from main with the exact tag.
-
 name: Pin release
 
 on:
@@ -20,16 +14,12 @@ permissions: {}
 jobs:
   pin:
     runs-on: ubuntu-latest
-    # Protect this environment with required reviewers. It holds the
-    # PINNER_URL and PINNER_AUDIENCE variables.
     environment: ipfs-pin
     timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
     steps:
-      # Takes the release from the event, or looks up the exact tag on a
-      # manual run. It never checks out or runs repository code.
       - name: Find the release
         id: release
         env:
@@ -47,11 +37,22 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
-      # Connect to the service here, through Tailscale or WireGuard, with
-      # access limited to the service port. See docs/design.md.
+      # Trial only: the pinner repository is private, so this repository
+      # carries a copy of the Action. Only the Action's folder is checked out.
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/actions/pinner
+          persist-credentials: false
+
+      - name: Join the tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
 
       - name: Pin the release
-        uses: bh2smith/dappnode-release-pinner/action@v1
+        uses: ./.github/actions/pinner
         with:
           release-id: ${{ steps.release.outputs.id }}
           tag: ${{ steps.release.outputs.tag }}
